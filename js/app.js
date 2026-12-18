@@ -301,6 +301,7 @@ function tick() {
   lastMinute = minute;
   if (now - builtAt > 30 * MINUTE) buildStrips(); // keep the "now" tick and range fresh
   else ruler.refresh();
+  if (minute % 5 === 0) refreshWeather(); // fetches only once the 30-minute cache is stale
 }
 setInterval(tick, 1000);
 
