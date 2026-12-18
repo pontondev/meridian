@@ -12,15 +12,27 @@ accounts. Weather comes from Open-Meteo, which needs no API key.
 
 | Path | What it does |
 | --- | --- |
-| `index.html` | The page |
+| `index.html` | The page: top bar, cards container, dock, and the three sheets |
 | `css/app.css` | All styles; colors and sizes are variables at the top |
-| `js/app.js` | Starts the app |
+| `js/app.js` | State, card rendering, sheets, and wiring everything together |
+| `js/ruler.js` | Hour strips: cell building, work-hour overlap, drag/momentum/snap |
 | `js/time.js` | Time-zone helpers (offsets, labels, ruler hours), all built on `Intl` |
-| `js/sun.js` | Sun elevation (NOAA equations) and sky colors |
+| `js/sun.js` | Sun elevation (NOAA equations), sky colors, moon phase |
+| `js/weather.js` | Open-Meteo forecast: one batched request, 30-minute cache |
+| `js/cities.js` | Built-in city list, Open-Meteo city search, home city from time zone |
+| `js/storage.js` | Saving to localStorage and the "setup link" |
+| `js/icons.js` | Hand-drawn SVG icons (weather and buttons) |
 | `js/zones.js` | Coordinates for every time zone (generated, don't edit by hand) |
-| `sw.js` | Service worker for offline use |
+| `sw.js` | Service worker for offline use (list new files in `SHELL`) |
 | `tests/cases.js` | Tests, run in Node or in the browser |
 | `tools/` | One-off scripts that generate `js/zones.js` and the icons |
+
+### Common changes
+
+- **Colors:** the variables at the top of `css/app.css`. Sky colors are `SKY_STOPS` in `js/sun.js`.
+- **Default cities:** `defaultCities` in `js/cities.js`. Built-in search list: `FALLBACK` in the same file.
+- **Preview range:** `RANGE_BACK` / `RANGE_AHEAD` in `js/ruler.js`. If you change them, also change the slider's `min`/`max` in `index.html`.
+- **New JS file:** add it to `SHELL` in `sw.js` so it works offline.
 
 ## Run it locally
 
