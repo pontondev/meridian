@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Meridian tests</title>
+  <style>
+    body { font: 14px/1.5 -apple-system, system-ui, sans-serif; margin: 16px; }
+    .ok { color: #0b8f63; } .fail { color: #c0392b; }
+    pre { white-space: pre-wrap; margin: 0 0 0 1.5em; }
+  </style>
+</head>
+<body>
+  <h1>Meridian tests</h1>
+  <p>Runs the same checks as <code>node tests/run.mjs</code>, in this browser.</p>
+  <div id="out">Running…</div>
+  <script type="module">
+    import { cases } from './tests/cases.js';
+    const out = document.getElementById('out');
+    out.textContent = '';
+    let failed = 0;
+    for (const c of cases) {
+      const row = document.createElement('div');
+      try {
+        await c.fn();
+        row.className = 'ok';
+        row.textContent = `✓ ${c.name}`;
+      } catch (err) {
+        failed++;
+        row.className = 'fail';
+        row.innerHTML = `✗ ${c.name}<pre></pre>`;
+        row.querySelector('pre').textContent = err.message;
+      }
+      out.append(row);
+    }
+    const sum = document.createElement('h2');
+    sum.textContent = `${cases.length - failed}/${cases.length} passed`;
+    sum.className = failed ? 'fail' : 'ok';
+    out.prepend(sum);
+  </script>
+</body>
+</html>

@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Meridian</title>
+  <meta name="description" content="World clock and time-zone planner">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0c0e13" media="(prefers-color-scheme: dark)">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Meridian">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="preload" href="fonts/manrope-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/app.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <h1>Meridian</h1>
+      <div class="topbar-actions">
+        <button class="icon-btn" id="btn-edit" aria-label="Edit cities"></button>
+        <button class="icon-btn" id="btn-add" aria-label="Add a city"></button>
+        <button class="icon-btn" id="btn-settings" aria-label="Settings"></button>
+      </div>
+    </header>
+
+    <main>
+      <!-- "Best time for a call": when every city (or the most cities) is in work hours -->
+      <section class="overlap" id="overlap" hidden>
+        <div class="overlap-head">
+          <span class="overlap-title">Work hours</span>
+          <span class="overlap-text" id="overlap-text"></span>
+        </div>
+        <div class="strip overlap-strip" aria-hidden="true">
+          <div class="track"></div>
+          <div class="marker"></div>
+        </div>
+      </section>
+
+      <!-- City cards are rendered here by js/app.js -->
+      <div class="cards" id="cards"></div>
+      <noscript>Meridian needs JavaScript turned on.</noscript>
+    </main>
+  </div>
+
+  <!-- Bottom dock: preview controls and the accessible time slider -->
+  <div class="dock" id="dock">
+    <div class="preview-row" id="preview-row" hidden>
+      <button class="pill accent" id="btn-now"><span class="pill-icon"></span>Back to now <span class="num" id="now-offset"></span></button>
+      <button class="pill" id="btn-copy"><span class="pill-icon"></span>Copy times</button>
+    </div>
+    <label class="slider-row">
+      <span class="slider-end">−24h</span>
+      <input type="range" id="time-slider" min="-1440" max="2880" step="15" value="0" aria-label="Preview time, relative to now">
+      <span class="slider-end">+48h</span>
+    </label>
+  </div>
+
+  <!-- Add a city -->
+  <dialog class="sheet" id="dlg-add" aria-labelledby="add-title">
+    <div class="sheet-head">
+      <h2 id="add-title">Add a city</h2>
+      <button class="icon-btn" data-close aria-label="Close"></button>
+    </div>
+    <div class="search">
+      <span class="search-icon"></span>
+      <input type="search" id="search-input" placeholder="Search for a city" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="search">
+    </div>
+    <p class="search-note" id="search-note"></p>
+    <ul class="list results" id="search-results"></ul>
+  </dialog>
+
+  <!-- Edit cities: reorder, remove, set home -->
+  <dialog class="sheet" id="dlg-edit" aria-labelledby="edit-title">
+    <div class="sheet-head">
+      <h2 id="edit-title">Edit cities</h2>
+      <button class="text-btn" data-close>Done</button>
+    </div>
+    <p class="sheet-note">Drag ≡ to reorder. The top city is your home.</p>
+    <ul class="list edit-list" id="edit-list"></ul>
+  </dialog>
+
+  <!-- Settings -->
+  <dialog class="sheet" id="dlg-settings" aria-labelledby="settings-title">
+    <div class="sheet-head">
+      <h2 id="settings-title">Settings</h2>
+      <button class="text-btn" data-close>Done</button>
+    </div>
+    <form class="settings" id="settings-form">
+      <div class="group">
+        <div class="row">
+          <span>Clock</span>
+          <div class="segmented" role="radiogroup" aria-label="Clock">
+            <label><input type="radio" name="hour12" value="1"><span>12-hour</span></label>
+            <label><input type="radio" name="hour12" value="0"><span>24-hour</span></label>
+          </div>
+        </div>
+        <div class="row">
+          <span>Temperature</span>
+          <div class="segmented" role="radiogroup" aria-label="Temperature">
+            <label><input type="radio" name="unit" value="F"><span>°F</span></label>
+            <label><input type="radio" name="unit" value="C"><span>°C</span></label>
+          </div>
+        </div>
+      </div>
+
+      <div class="group">
+        <label class="row">
+          <span>Show work hours</span>
+          <input type="checkbox" class="switch" name="showWork">
+        </label>
+        <div class="row">
+          <span>Work hours</span>
+          <span class="hours">
+            <select name="workStart" aria-label="Work starts"></select>
+            <span aria-hidden="true">–</span>
+            <select name="workEnd" aria-label="Work ends"></select>
+          </span>
+        </div>
+      </div>
+
+      <h3>Move your setup</h3>
+      <div class="group">
+        <button type="button" class="row row-btn" id="btn-copy-setup">Copy setup link</button>
+        <div class="row import-row">
+          <input type="text" id="import-input" placeholder="Paste a setup link" autocomplete="off" spellcheck="false" aria-label="Paste a setup link">
+          <button type="button" class="text-btn" id="btn-import">Import</button>
+        </div>
+      </div>
+      <p class="sheet-note">The link holds your cities and settings. On iPhone and iPad, the Home Screen app keeps its data separate from Safari, so paste the link here inside the app.</p>
+
+      <h3>About</h3>
+      <div class="group about">
+        <p><a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a> (CC BY 4.0).</p>
+        <p>Sun positions are computed on this device. No accounts, no tracking.</p>
+        <p class="muted"><a href="tests.html">Run self-tests</a> · <span id="app-version"></span></p>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

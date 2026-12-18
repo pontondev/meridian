@@ -1,0 +1,51 @@
+# Runs the tests on every pull request and push.
+# A push (merge) to main also deploys the site to GitHub Pages.
+name: Test and deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: node tests/run.mjs
+
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Collect site files and stamp the cache version
+        run: |
+          mkdir _site
+          cp -r index.html manifest.webmanifest sw.js tests.html css js fonts icons tests _site/
+          sed -i "s/__VERSION__/${GITHUB_SHA::7}/" _site/sw.js _site/js/version.js
+          grep -q "${GITHUB_SHA::7}" _site/sw.js
+          grep -q "${GITHUB_SHA::7}" _site/js/version.js
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v5
