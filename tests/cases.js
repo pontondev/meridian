@@ -6,6 +6,12 @@ import {
 } from '../js/time.js';
 import { sunElevation, skyColors } from '../js/sun.js';
 import { ZONE_COORDS, ZONE_LINKS } from '../js/zones.js';
+import { buildCells, workIntervals, overlapSegments, bestWindows, isWorkHour } from '../js/ruler.js';
+import { encodeSetup, decodeSetup } from '../js/storage.js';
+import { describeWeather } from '../js/icons.js';
+import { weatherAt, formatTemp, forecastUrl } from '../js/weather.js';
+import { cityForZone, searchOffline, defaultCities } from '../js/cities.js';
+import { moonPhase, moonPhaseName } from '../js/sun.js';
 
 function eq(actual, expected, msg = '') {
   const a = JSON.stringify(actual);
@@ -140,6 +146,108 @@ export const cases = [
     const b = hourBoundaries('Australia/Lord_Howe', T('2026-10-03T13:00:00Z'), T('2026-10-03T18:00:00Z'));
     ok(b.every((x, i) => i === 0 || x.t > b[i - 1].t), 'increasing');
     ok(b.some((x, i) => i > 0 && x.t - b[i - 1].t === 1.5 * HOUR), 'one 90-minute cell');
+  } },
+
+  // --- Work hours and overlap ---
+  { name: 'Work hours, including an overnight range', fn() {
+    ok(isWorkHour(9, 9, 17) && isWorkHour(16, 9, 17) && !isWorkHour(17, 9, 17), 'day shift');
+    ok(isWorkHour(23, 22, 6) && isWorkHour(2, 22, 6) && !isWorkHour(12, 22, 6), 'night shift');
+  } },
+  { name: 'Kolkata work intervals start at :30 UTC', fn() {
+    const city = { tz: 'Asia/Kolkata', lat: 22.57, lon: 88.36 };
+    const t0 = T('2026-12-18T00:00:00Z');
+    const iv = workIntervals(buildCells(city, t0, t0 + 24 * HOUR), 9, 17);
+    eq(iv.map((x) => [new Date(x.start).toISOString().slice(11, 16), new Date(x.end).toISOString().slice(11, 16)]), [['03:30', '11:30']]);
+  } },
+  { name: 'Overlap: London and New York share 14:00–17:00 UTC (winter)', fn() {
+    const t0 = T('2026-12-18T00:00:00Z');
+    const lists = [
+      { tz: 'Europe/London', lat: 51.5, lon: 0 },
+      { tz: 'America/New_York', lat: 40.7, lon: -74 },
+    ].map((c) => workIntervals(buildCells(c, t0, t0 + 24 * HOUR), 9, 17));
+    const best = bestWindows(overlapSegments(lists), t0, t0 + 24 * HOUR);
+    eq(best.count, 2);
+    eq(best.windows.map((w) => [new Date(w.start).toISOString().slice(11, 16), new Date(w.end).toISOString().slice(11, 16)]), [['14:00', '17:00']]);
+  } },
+  { name: 'Overlap: touching intervals do not count as overlapping', fn() {
+    const segs = overlapSegments([[{ start: 0, end: 10 }], [{ start: 10, end: 20 }]]);
+    eq(segs, [{ start: 0, end: 20, count: 1 }]);
+  } },
+  { name: 'Overlap: no full overlap for Honolulu, London and Tokyo', fn() {
+    const t0 = T('2026-12-18T00:00:00Z');
+    const lists = [
+      { tz: 'Pacific/Honolulu', lat: 21.3, lon: -157.9 },
+      { tz: 'Europe/London', lat: 51.5, lon: 0 },
+      { tz: 'Asia/Tokyo', lat: 35.7, lon: 139.7 },
+    ].map((c) => workIntervals(buildCells(c, t0, t0 + 48 * HOUR), 9, 17));
+    eq(bestWindows(overlapSegments(lists), t0, t0 + 48 * HOUR).count, 2);
+  } },
+
+  // --- Setup link ---
+  { name: 'Setup link round-trips cities (incl. accents) and settings', fn() {
+    const state = {
+      cities: [
+        { name: 'São Paulo', country: 'Brazil', region: '', lat: -23.55, lon: -46.63, tz: 'America/Sao_Paulo' },
+        { name: 'Kraków', country: 'Poland', region: 'Lesser Poland', lat: 50.06, lon: 19.94, tz: 'Europe/Warsaw' },
+      ],
+      settings: { hour12: false, unit: 'C', workStart: 8, workEnd: 16, showWork: false },
+    };
+    const back = decodeSetup(`https://x.test/meridian/#setup=${encodeSetup(state)}`);
+    eq(back.cities.map((c) => [c.name, c.tz, c.region]), [['São Paulo', 'America/Sao_Paulo', ''], ['Kraków', 'Europe/Warsaw', 'Lesser Poland']]);
+    eq(back.settings, state.settings);
+  } },
+  { name: 'Setup link rejects junk and bad time zones', fn() {
+    eq(decodeSetup('hello'), null);
+    eq(decodeSetup('#setup=!!!'), null);
+    const bad = encodeSetup({ cities: [{ name: 'X', country: '', lat: 0, lon: 0, tz: 'Mars/Olympus' }], settings: {} });
+    eq(decodeSetup(`#setup=${bad}`), null);
+  } },
+
+  // --- Weather ---
+  { name: 'WMO weather codes map to icons', fn() {
+    eq(describeWeather(0, true).kind, 'clearDay');
+    eq(describeWeather(0, false).kind, 'clearNight');
+    eq(describeWeather(3).kind, 'cloudy');
+    eq(describeWeather(63).kind, 'rain');
+    eq(describeWeather(81).kind, 'rain');
+    eq(describeWeather(75).kind, 'snow');
+    eq(describeWeather(96).kind, 'thunder');
+    eq(describeWeather(45).kind, 'fog');
+  } },
+  { name: 'Weather at a previewed hour uses the hourly forecast', fn() {
+    const h = T('2026-12-18T10:00:00Z') / 1000;
+    const w = { current: { temp: 20, code: 0 }, hourly: { time: [h, h + 3600], temp: [21, 22], code: [1, 61] } };
+    eq(weatherAt(w, T('2026-12-18T11:30:00Z'), false), { temp: 22, code: 61 });
+    eq(weatherAt(w, T('2026-12-18T11:30:00Z'), true), { temp: 20, code: 0 });
+    eq(weatherAt(w, T('2026-12-19T11:30:00Z'), false), null);
+    eq(formatTemp(20, 'F'), '68°');
+    eq(formatTemp(20, 'C'), '20°');
+  } },
+  { name: 'Weather URL batches every city in one request', fn() {
+    const url = new URL(forecastUrl([{ lat: 21.31, lon: -157.86 }, { lat: 51.51, lon: -0.13 }]));
+    eq(url.searchParams.get('latitude'), '21.31,51.51');
+    eq(url.searchParams.get('longitude'), '-157.86,-0.13');
+  } },
+
+  // --- Cities ---
+  { name: 'Home city from the device time zone', fn() {
+    eq(cityForZone('Pacific/Honolulu').name, 'Honolulu');
+    eq(cityForZone('America/New_York').name, 'New York');
+    eq(cityForZone('Asia/Calcutta').name, 'Kolkata'); // old name some browsers report
+    const indy = cityForZone('America/Indiana/Indianapolis');
+    ok(indy.name === 'Indianapolis' && Math.abs(indy.lat - 39.77) < 0.1, 'Indianapolis from zone table');
+  } },
+  { name: 'Default cities skip a duplicate home', fn() {
+    eq(defaultCities('Pacific/Honolulu').map((c) => c.name), ['Honolulu', 'Los Angeles', 'New York', 'London', 'Tokyo']);
+    eq(defaultCities('Europe/London').map((c) => c.name), ['London', 'Los Angeles', 'New York', 'Tokyo']);
+  } },
+  { name: 'Offline search ignores accents', fn() {
+    eq(searchOffline('sao')[0].name, 'São Paulo');
+    eq(searchOffline('reykjavik')[0].name, 'Reykjavík');
+  } },
+  { name: 'Moon phase matches the 2026 eclipses (solar = new moon, lunar = full moon)', fn() {
+    eq(moonPhaseName(moonPhase(T('2026-02-17T12:00:00Z'))), 'New moon'); // annular solar eclipse
+    eq(moonPhaseName(moonPhase(T('2026-03-03T11:30:00Z'))), 'Full moon'); // total lunar eclipse
   } },
 
   // --- Zone table ---

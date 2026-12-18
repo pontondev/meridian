@@ -100,7 +100,40 @@ export function cellColor(elevation) {
   const k = (e - s[i][0]) / (s[i + 1][0] - s[i][0]);
   const top = mix(s[i][1], s[i + 1][1], k);
   const bottom = mix(s[i][2], s[i + 1][2], k);
-  return css(mix(top, bottom, 0.55));
+  return css(mix(top, bottom, 0.3)); // nearer the darker top color, so white labels stay readable
+}
+
+/**
+ * Moon phase at instant `ms`, 0..1: 0 = new, 0.25 = first quarter,
+ * 0.5 = full, 0.75 = last quarter. Mean synodic month from a known new
+ * moon (6 Jan 2000 18:14 UTC); good to within about half a day.
+ */
+export function moonPhase(ms) {
+  const days = ms / 86_400_000 + 2440587.5 - 2451550.26;
+  const p = (days / 29.530588853) % 1;
+  return p < 0 ? p + 1 : p;
+}
+
+/** SVG path of the lit part of a moon disc (center 12,12, radius r).
+ *  Drawn as seen from the northern hemisphere (waxing = lit on the right). */
+export function moonLitPath(phase, r = 10) {
+  const cx = 12;
+  const top = 12 - r;
+  const bottom = 12 + r;
+  const rx = Math.abs(Math.cos(2 * Math.PI * phase)) * r;
+  const waxing = phase < 0.5;
+  const gibbous = phase > 0.25 && phase < 0.75;
+  // Outer limb: right half when waxing, left half when waning.
+  const limbSweep = waxing ? 1 : 0;
+  // Terminator: bulges toward the limb for a crescent, away for a gibbous.
+  const termSweep = waxing ? (gibbous ? 1 : 0) : (gibbous ? 0 : 1);
+  const f = (n) => n.toFixed(2);
+  return `M${cx} ${top}A${r} ${r} 0 0 ${limbSweep} ${cx} ${bottom}A${f(rx)} ${r} 0 0 ${termSweep} ${cx} ${top}Z`;
+}
+
+const PHASE_NAMES = ['New moon', 'Waxing crescent', 'First quarter', 'Waxing gibbous', 'Full moon', 'Waning gibbous', 'Last quarter', 'Waning crescent'];
+export function moonPhaseName(phase) {
+  return PHASE_NAMES[Math.round(phase * 8) % 8];
 }
 
 /** Coarse phase name, used for accessible labels. */
